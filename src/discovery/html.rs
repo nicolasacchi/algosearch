@@ -207,8 +207,7 @@ fn scan_escaped_json(html: &str) -> Vec<CandidateCredentials> {
     for m in ESCAPED_JSON_CONFIG_RE.find_iter(html) {
         // Extract a wider window around the match to capture the full config object
         let start = m.start();
-        let window_end = (start + 2000).min(html.len());
-        let window = &html[start..window_end];
+        let window = patterns::window(html, start, start + 2000);
 
         // Unescape the JSON by replacing \" with "
         let unescaped = window.replace("\\\"", "\"");
@@ -347,9 +346,7 @@ fn find_key_and_index_for_app_id(html: &str, app_id: &str) -> Option<(String, St
         let abs_pos = search_start + pos;
 
         // Look for an API key and index name within a window around this occurrence
-        let window_start = abs_pos.saturating_sub(1000);
-        let window_end = (abs_pos + 1000).min(html.len());
-        let window = &html[window_start..window_end];
+        let window = patterns::window(html, abs_pos.saturating_sub(1000), abs_pos + 1000);
 
         // Try legacy key first
         if let Some(key_match) = patterns::LEGACY_KEY_RE.find(window) {
@@ -487,9 +484,7 @@ static INDEX_NAME_RE: LazyLock<Regex> = LazyLock::new(|| {
 });
 
 fn find_index_name_nearby(text: &str, offset: usize) -> Option<String> {
-    let window_start = offset.saturating_sub(1000);
-    let window_end = (offset + 1000).min(text.len());
-    let window = &text[window_start..window_end];
+    let window = patterns::window(text, offset.saturating_sub(1000), offset + 1000);
 
     INDEX_NAME_RE
         .captures(window)

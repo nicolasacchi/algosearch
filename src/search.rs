@@ -393,6 +393,14 @@ pub fn convert_hit(
     }
 }
 
+/// Cut a text to at most `max` bytes, never inside a character.
+fn truncate(s: String, max: usize) -> String {
+    if s.len() <= max {
+        return s;
+    }
+    format!("{}...", &s[..s.floor_char_boundary(max)])
+}
+
 /// Try to extract a snippet from the Algolia _snippetResult, falling back to the raw field.
 fn extract_snippet(hit: &serde_json::Value, m: &FieldMapping) -> Option<String> {
     if let Some(desc_field) = &m.description {
@@ -408,10 +416,7 @@ fn extract_snippet(hit: &serde_json::Value, m: &FieldMapping) -> Option<String> 
         // Fall back to raw field value
         if let Some(s) = schema::extract_string(hit, desc_field) {
             // Truncate long descriptions for display
-            if s.len() > 200 {
-                return Some(format!("{}...", &s[..200]));
-            }
-            return Some(s);
+            return Some(truncate(s, 200));
         }
     }
     None
@@ -431,4 +436,17 @@ fn build_url(hit: &serde_json::Value, m: &FieldMapping) -> Option<String> {
         }
     }
     Some(base)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn truncate_never_splits_a_character() {
+        let long = format!("{}è{}", "a".repeat(199), "b".repeat(20));
+        assert_eq!(truncate(long, 200), format!("{}...", "a".repeat(199)));
+        assert_eq!(truncate("a".repeat(201), 200).len(), 203);
+        assert_eq!(truncate("caffè".to_string(), 200), "caffè");
+    }
 }

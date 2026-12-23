@@ -62,23 +62,30 @@ pub fn is_mixed_alphanumeric(s: &str) -> bool {
     has_digit && has_alpha
 }
 
+/// The part of `text` between two byte offsets, widened where an offset falls
+/// inside a multi-byte character. Offsets past the end stop at the end.
+pub fn window(text: &str, start: usize, end: usize) -> &str {
+    &text[text.floor_char_boundary(start)..text.ceil_char_boundary(end)]
+}
+
 /// Score a potential API key based on surrounding context.
 /// Higher score = more confident this is a real API key.
 pub fn context_score(text: &str, key_offset: usize, key_len: usize) -> u8 {
     let mut score: u8 = 0;
 
     // Check if there's an app ID pattern within 500 chars
-    let window_start = key_offset.saturating_sub(500);
-    let window_end = (key_offset + key_len + 500).min(text.len());
-    let window = &text[window_start..window_end];
+    let near = window(
+        text,
+        key_offset.saturating_sub(500),
+        key_offset + key_len + 500,
+    );
 
-    if APP_ID_RE.is_match(window) {
+    if APP_ID_RE.is_match(near) {
         score += 3;
     }
 
     // Check if preceded by a known property name
-    let prefix_start = key_offset.saturating_sub(50);
-    let prefix = &text[prefix_start..key_offset];
+    let prefix = window(text, key_offset.saturating_sub(50), key_offset);
     let prefix_lower = prefix.to_lowercase();
 
     for prop in API_KEY_PROPERTIES {
@@ -89,9 +96,12 @@ pub fn context_score(text: &str, key_offset: usize, key_len: usize) -> u8 {
     }
 
     // Check for algolia/docsearch context in surrounding 2000 chars
-    let ctx_start = key_offset.saturating_sub(1000);
-    let ctx_end = (key_offset + key_len + 1000).min(text.len());
-    let ctx = &text[ctx_start..ctx_end].to_lowercase();
+    let ctx = window(
+        text,
+        key_offset.saturating_sub(1000),
+        key_offset + key_len + 1000,
+    )
+    .to_lowercase();
 
     if ctx.contains("algolia") || ctx.contains("docsearch") {
         score += 2;
@@ -141,6 +151,19 @@ mod tests {
         assert!(is_mixed_alphanumeric("abc123def"));
         assert!(!is_mixed_alphanumeric("abcdefgh"));
         assert!(!is_mixed_alphanumeric("12345678"));
+    }
+
+    #[test]
+    fn test_windows_never_split_a_character() {
+        let key = "Ab1Cd2Ef3Gh4Ij5Kl6Mn7Op8Qr9St0Uv";
+        for pad in 0..3 {
+            let side = "€".repeat(1000);
+            let text = format!("{}{side}{key}{side}{}", "a".repeat(pad), "a".repeat(pad));
+            let offset = text.find(key).unwrap();
+            assert_eq!(context_score(&text, offset, key.len()), 0);
+        }
+        assert_eq!(window("aèb", 2, 2), "è");
+        assert_eq!(window("abc", 1, 99), "bc");
     }
 
     #[test]
