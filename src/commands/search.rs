@@ -129,6 +129,7 @@ async fn search_all(
 
     let is_json = ctx.presenter.is_json();
     let mut handles = Vec::new();
+    let mut failures: Vec<(String, AppError)> = Vec::new();
 
     for (name, site) in &reg.sites {
         if let Some(index) = site
@@ -145,7 +146,6 @@ async fn search_all(
             let query = query.to_string();
             let filters = filters.clone();
             let max_results = ctx.max_results;
-            let site_name = name.clone();
 
             let handle = tokio::spawn(async move {
                 let result = search::search_algolia(
@@ -158,27 +158,45 @@ async fn search_all(
                     max_results,
                 )
                 .await;
-                (site_name, field_mapping, result)
+                (field_mapping, result)
             });
-            handles.push(handle);
+            handles.push((name.clone(), handle));
+        } else {
+            failures.push((
+                name.clone(),
+                AppError::Other(format!("no indices, try: algosearch refresh {name}")),
+            ));
         }
     }
 
     let mut all_responses: Vec<SearchResponse> = Vec::new();
-    for handle in handles {
-        if let Ok((site_name, field_mapping, Ok(raw))) = handle.await {
-            let results: Vec<SearchHit> = raw
-                .hits
-                .iter()
-                .map(|h| search::convert_hit(h, field_mapping.as_ref(), is_json))
-                .collect();
-            all_responses.push(SearchResponse {
-                site: site_name,
-                query: query.to_string(),
-                total_hits: raw.nb_hits,
-                results,
-            });
-        }
+    for (site_name, handle) in handles {
+        let (field_mapping, raw) = match handle.await {
+            Ok((field_mapping, Ok(raw))) => (field_mapping, raw),
+            Ok((_, Err(e))) => {
+                failures.push((site_name, e));
+                continue;
+            }
+            Err(e) => {
+                failures.push((site_name, AppError::Other(e.to_string())));
+                continue;
+            }
+        };
+        let results: Vec<SearchHit> = raw
+            .hits
+            .iter()
+            .map(|h| search::convert_hit(h, field_mapping.as_ref(), is_json))
+            .collect();
+        all_responses.push(SearchResponse {
+            site: site_name,
+            query: query.to_string(),
+            total_hits: raw.nb_hits,
+            results,
+        });
+    }
+
+    for line in report_failures(failures, all_responses.len())? {
+        eprintln!("{line}");
     }
 
     ctx.presenter.success(&all_responses, |responses| {
@@ -190,6 +208,29 @@ async fn search_all(
     });
 
     Ok(())
+}
+
+/// The sites that failed in a search over all sites: one stderr line each, or
+/// one error that names them all when no site answered.
+fn report_failures(
+    mut failures: Vec<(String, AppError)>,
+    answered: usize,
+) -> AppResult<Vec<String>> {
+    failures.sort_by(|a, b| a.0.cmp(&b.0));
+    let lines: Vec<String> = failures
+        .iter()
+        .map(|(site, e)| format!("site '{site}': {e}"))
+        .collect();
+    if answered == 0 && !lines.is_empty() {
+        return Err(AppError::SearchFailed {
+            message: format!("no site answered: {}", lines.join("; ")),
+            suggestion: Some("run 'algosearch doctor' to check the registered sites".to_string()),
+        });
+    }
+    Ok(lines
+        .into_iter()
+        .map(|line| format!("warning: {line}"))
+        .collect())
 }
 
 #[allow(unused_assignments)]
@@ -254,4 +295,35 @@ async fn search_all_pages(
         .success(&response, display::format_search_results);
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn failure(site: &str) -> (String, AppError) {
+        (site.to_string(), AppError::Other("timed out".to_string()))
+    }
+
+    #[test]
+    fn partial_failures_are_reported_and_do_not_fail_the_search() {
+        let lines = report_failures(vec![failure("b"), failure("a")], 1).unwrap();
+        assert_eq!(
+            lines,
+            [
+                "warning: site 'a': timed out",
+                "warning: site 'b': timed out"
+            ]
+        );
+        assert!(report_failures(vec![], 2).unwrap().is_empty());
+    }
+
+    #[test]
+    fn the_search_fails_when_no_site_answered() {
+        let err = report_failures(vec![failure("b"), failure("a")], 0).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "search failed: no site answered: site 'a': timed out; site 'b': timed out"
+        );
+    }
 }

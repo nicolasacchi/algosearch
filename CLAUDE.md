@@ -42,7 +42,7 @@ algosearch search react "hooks" --filter version:19  # Facet filter
 
 | Flag | Description |
 |------|-------------|
-| `--all` | Search across all registered sites |
+| `--all` | Search across all registered sites. Failed sites are named on stderr; exit 1 when no site answers |
 | `--index` | Target specific index (if site has multiple) |
 | `--filter` | Facet filter as KEY:VALUE (repeatable) |
 | `--page N` | Result page number (0-indexed, default: 0) |
