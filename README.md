@@ -76,6 +76,7 @@ Public search keys usually are not: Algolia then returns at most 1000 records pe
 query by default, and `--partition-by <facet attribute>` runs one query per value
 of the attribute. If some records still cannot be read, the command writes the
 others, says how many are missing and exits with code 1.
+After exit code 1 the `--output` file may hold only a part of the records, or still the previous export.
 
 ### One-shot query (no registry)
 
