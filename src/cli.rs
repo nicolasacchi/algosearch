@@ -22,10 +22,6 @@ pub struct Cli {
     #[arg(long, short, global = true)]
     pub verbose: bool,
 
-    /// Skip registry, always discover fresh
-    #[arg(long, global = true)]
-    pub no_cache: bool,
-
     /// HTTP timeout in seconds
     #[arg(long, global = true, default_value = "10")]
     pub timeout: u64,
@@ -210,7 +206,7 @@ pub struct FacetsArgs {
     #[arg(long)]
     pub index: Option<String>,
 
-    /// Maximum number of facet values to return
+    /// Maximum number of facet values to return (Algolia returns 1000 at most)
     #[arg(long, default_value = "1000")]
     pub max_values: u32,
 }
@@ -220,7 +216,8 @@ pub struct ExportArgs {
     /// Registered site name
     pub site: String,
 
-    /// Partition by facet attribute (required for indexes with >1000 records)
+    /// Facet attribute that splits the index into queries of at most 1000
+    /// records. Needed for indexes with >1000 records, unless the key can browse
     #[arg(long)]
     pub partition_by: Option<String>,
 
@@ -236,7 +233,7 @@ pub struct ExportArgs {
     #[arg(long)]
     pub fields: Option<String>,
 
-    /// Number of queries per multi-query API call
+    /// Number of queries per multi-query API call (max 20)
     #[arg(long, default_value = "5")]
     pub batch_size: usize,
 

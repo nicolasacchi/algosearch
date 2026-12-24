@@ -34,8 +34,9 @@ pub async fn run(ctx: &AppContext) -> AppResult<()> {
                 for (name, site) in &reg.sites {
                     if let Some(index) = site.indices.first() {
                         let url = format!(
-                            "https://{}-dsn.algolia.net/1/indexes/{}/query",
-                            index.app_id, index.index_name
+                            "{}/1/indexes/{}/query",
+                            crate::search::base_url(&index.app_id),
+                            index.index_name
                         );
                         let body = serde_json::json!({"query": "", "hitsPerPage": 0});
                         let result = ctx
@@ -94,8 +95,9 @@ async fn run_json(ctx: &AppContext) -> AppResult<()> {
     for (name, site) in &reg.sites {
         let status = if let Some(index) = site.indices.first() {
             let url = format!(
-                "https://{}-dsn.algolia.net/1/indexes/{}/query",
-                index.app_id, index.index_name
+                "{}/1/indexes/{}/query",
+                crate::search::base_url(&index.app_id),
+                index.index_name
             );
             let body = serde_json::json!({"query": "", "hitsPerPage": 0});
             match ctx

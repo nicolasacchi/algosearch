@@ -63,6 +63,20 @@ algosearch search --all "authentication"
 With `--all`, a site that fails is named on stderr and the others are still
 printed; when no site answers, the command fails with exit code 1.
 
+### Export
+
+```bash
+algosearch export myshop --output products.jsonl                      # JSON lines
+algosearch export myshop --partition-by category --format csv --output products.csv
+algosearch export myshop --fields sku,price --format json             # one JSON array
+```
+
+When the API key is allowed to browse the index, every record is exported.
+Public search keys usually are not: Algolia then returns at most 1000 records per
+query by default, and `--partition-by <facet attribute>` runs one query per value
+of the attribute. If some records still cannot be read, the command writes the
+others, says how many are missing and exits with code 1.
+
 ### One-shot query (no registry)
 
 Discover and search in one step without saving credentials:

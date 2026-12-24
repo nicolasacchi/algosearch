@@ -50,6 +50,18 @@ pub enum AppError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
+    #[error("incomplete export: {exported} of {total} records, {} are missing", total - exported)]
+    ExportIncomplete {
+        exported: u64,
+        total: u64,
+        suggestion: Option<String>,
+    },
+
+    /// A failure after records were written to stdout: the error must not be
+    /// printed there too.
+    #[error("{0}")]
+    AfterOutput(Box<AppError>),
+
     #[error("{0}")]
     Other(String),
 }
@@ -62,6 +74,8 @@ impl AppError {
             AppError::ValidationFailed { suggestion, .. } => suggestion.as_deref(),
             AppError::SearchFailed { suggestion, .. } => suggestion.as_deref(),
             AppError::AlgoliaApi { suggestion, .. } => suggestion.as_deref(),
+            AppError::ExportIncomplete { suggestion, .. } => suggestion.as_deref(),
+            AppError::AfterOutput(err) => err.suggestion(),
             _ => None,
         }
     }
