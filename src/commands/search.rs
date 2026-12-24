@@ -285,6 +285,14 @@ async fn search_all_pages(
         );
     }
 
+    if (all_results.len() as u64) < total_hits {
+        eprintln!(
+            "note: {} of {} hits, Algolia does not return more for one query; narrow it with --filter",
+            all_results.len(),
+            total_hits
+        );
+    }
+
     let response = SearchResponse {
         site: site_name.to_string(),
         query: query.to_string(),

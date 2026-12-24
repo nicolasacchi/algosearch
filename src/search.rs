@@ -1,6 +1,16 @@
 use crate::error::{AppError, AppResult};
+use crate::registry::AlgoliaIndex;
 use crate::schema::{self, FieldMapping};
 use serde::{Deserialize, Serialize};
+
+/// Base URL of the Algolia API for an application. `ALGOSEARCH_BASE_URL`
+/// replaces it, so that tests can use a local server.
+pub fn base_url(app_id: &str) -> String {
+    match std::env::var("ALGOSEARCH_BASE_URL") {
+        Ok(url) if !url.is_empty() => url.trim_end_matches('/').to_string(),
+        _ => format!("https://{app_id}-dsn.algolia.net"),
+    }
+}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct SearchResponse {
@@ -41,10 +51,7 @@ pub async fn search_algolia(
     filters: &[(String, String)],
     hits_per_page: u32,
 ) -> AppResult<AlgoliaRawResponse> {
-    let url = format!(
-        "https://{}-dsn.algolia.net/1/indexes/{}/query",
-        app_id, index_name
-    );
+    let url = format!("{}/1/indexes/{}/query", base_url(app_id), index_name);
 
     let facet_filters: Vec<String> = filters
         .iter()
@@ -131,10 +138,7 @@ pub async fn search_algolia_paged(
     hits_per_page: u32,
     page: u32,
 ) -> AppResult<AlgoliaRawResponse> {
-    let url = format!(
-        "https://{}-dsn.algolia.net/1/indexes/{}/query",
-        app_id, index_name
-    );
+    let url = format!("{}/1/indexes/{}/query", base_url(app_id), index_name);
 
     let facet_filters: Vec<String> = filters
         .iter()
@@ -183,34 +187,18 @@ pub async fn search_algolia_paged(
     Ok(raw)
 }
 
-/// Fetch facet values for a given attribute.
-pub async fn fetch_facets(
+/// POST a JSON body to the Algolia API and parse the answer.
+async fn post<T: serde::de::DeserializeOwned>(
     client: &reqwest::Client,
-    app_id: &str,
-    api_key: &str,
-    index_name: &str,
-    facet_attribute: &str,
-    max_values: u32,
-) -> AppResult<Vec<(String, u64)>> {
-    let url = format!(
-        "https://{}-dsn.algolia.net/1/indexes/{}/query",
-        app_id, index_name
-    );
-
-    let body = serde_json::json!({
-        "query": "",
-        "hitsPerPage": 0,
-        "facets": [facet_attribute],
-        "maxValuesPerFacet": max_values,
-        "analytics": false,
-    });
-
+    index: &AlgoliaIndex,
+    path: &str,
+    body: &serde_json::Value,
+) -> AppResult<T> {
     let resp = client
-        .post(&url)
-        .header("x-algolia-application-id", app_id)
-        .header("x-algolia-api-key", api_key)
-        .header("Content-Type", "application/json")
-        .json(&body)
+        .post(format!("{}{}", base_url(&index.app_id), path))
+        .header("x-algolia-application-id", &index.app_id)
+        .header("x-algolia-api-key", &index.api_key)
+        .json(body)
         .send()
         .await?;
 
@@ -220,95 +208,136 @@ pub async fn fetch_facets(
         return Err(AppError::AlgoliaApi {
             status: status.as_u16(),
             message: text,
-            suggestion: None,
+            suggestion: (status == 403).then(|| "try: algosearch refresh <site>".to_string()),
         });
     }
+    Ok(resp.json().await?)
+}
 
-    let data: serde_json::Value = resp.json().await?;
-    let mut facet_values: Vec<(String, u64)> = Vec::new();
+/// The most facet values Algolia returns for one attribute.
+pub const MAX_FACET_VALUES: u32 = 1000;
 
-    if let Some(facets) = data
-        .get("facets")
-        .and_then(|f| f.get(facet_attribute))
-        .and_then(|v| v.as_object())
-    {
-        for (name, count) in facets {
-            let c = count.as_u64().unwrap_or(0);
-            facet_values.push((name.clone(), c));
-        }
+/// The most records Algolia returns in one page, for search and browse.
+pub const MAX_HITS_PER_PAGE: u32 = 1000;
+
+/// Values of a facet with their record counts, most frequent first.
+pub struct Facets {
+    pub values: Vec<(String, u64)>,
+    /// Records that match the filters, with or without the attribute.
+    pub nb_hits: u64,
+}
+
+/// Fetch the facet values of an attribute, at most `MAX_FACET_VALUES`.
+pub async fn fetch_facets(
+    client: &reqwest::Client,
+    index: &AlgoliaIndex,
+    facet_attribute: &str,
+    max_values: u32,
+    facet_filters: &[String],
+) -> AppResult<Facets> {
+    let mut body = serde_json::json!({
+        "query": "",
+        "hitsPerPage": 0,
+        "facets": [facet_attribute],
+        "maxValuesPerFacet": max_values.min(MAX_FACET_VALUES),
+        "analytics": false,
+        "distinct": false,
+        "enableRules": false,
+    });
+    if !facet_filters.is_empty() {
+        body["facetFilters"] = serde_json::json!(facet_filters);
     }
 
-    // Sort by count descending
-    facet_values.sort_by_key(|b| std::cmp::Reverse(b.1));
-    Ok(facet_values)
+    let path = format!("/1/indexes/{}/query", index.index_name);
+    let raw: AlgoliaRawResponse = post(client, index, &path, &body).await?;
+
+    let mut values: Vec<(String, u64)> = raw
+        .facets
+        .as_ref()
+        .and_then(|f| f.get(facet_attribute))
+        .and_then(|v| v.as_object())
+        .map(|facets| {
+            facets
+                .iter()
+                .map(|(name, count)| (name.clone(), count.as_u64().unwrap_or(0)))
+                .collect()
+        })
+        .unwrap_or_default();
+    values.sort_by_key(|b| std::cmp::Reverse(b.1));
+    Ok(Facets {
+        values,
+        nb_hits: raw.nb_hits,
+    })
 }
 
 /// Execute a batch of queries in a single API call using the multi-query endpoint.
 pub async fn multi_query(
     client: &reqwest::Client,
-    app_id: &str,
-    api_key: &str,
+    index: &AlgoliaIndex,
     queries: &[MultiQueryRequest],
 ) -> AppResult<AlgoliaMultiQueryResponse> {
-    let url = format!("https://{}-dsn.algolia.net/1/indexes/*/queries", app_id);
-
-    let body = serde_json::json!({
-        "requests": queries,
-    });
-
-    let resp = client
-        .post(&url)
-        .header("x-algolia-application-id", app_id)
-        .header("x-algolia-api-key", api_key)
-        .header("Content-Type", "application/json")
-        .json(&body)
-        .send()
-        .await?;
-
-    let status = resp.status();
-    if !status.is_success() {
-        let text = resp.text().await.unwrap_or_default();
-        return Err(AppError::AlgoliaApi {
-            status: status.as_u16(),
-            message: text,
-            suggestion: None,
-        });
-    }
-
-    let raw: AlgoliaMultiQueryResponse = resp.json().await?;
-    Ok(raw)
+    let body = serde_json::json!({ "requests": queries });
+    post(client, index, "/1/indexes/*/queries", &body).await
 }
 
-/// Build multi-query params string from components.
-pub fn build_query_params(
-    query: &str,
+/// One page of the browse endpoint. There is no cursor on the last page.
+#[derive(Debug, Deserialize)]
+pub struct BrowseResponse {
+    pub hits: Vec<serde_json::Value>,
+    pub cursor: Option<String>,
+}
+
+/// Read one page of the records of an index. Unlike a search, browsing has no
+/// limit on the number of records, but the key needs the `browse` ACL.
+pub async fn browse(
+    client: &reqwest::Client,
+    index: &AlgoliaIndex,
     facet_filters: &[String],
-    hits_per_page: u32,
+    attributes: Option<&[&str]>,
+    cursor: Option<&str>,
+) -> AppResult<BrowseResponse> {
+    let mut body = serde_json::json!({
+        "query": "",
+        "hitsPerPage": MAX_HITS_PER_PAGE,
+        "attributesToRetrieve": attributes.unwrap_or(&["*"]),
+    });
+    if !facet_filters.is_empty() {
+        body["facetFilters"] = serde_json::json!(facet_filters);
+    }
+    if let Some(cursor) = cursor {
+        body["cursor"] = serde_json::json!(cursor);
+    }
+    let path = format!("/1/indexes/{}/browse", index.index_name);
+    post(client, index, &path, &body).await
+}
+
+/// Build the multi-query params string of an export page. Deduplication
+/// (`distinct`) and rules are off, because both hide records.
+pub fn build_export_params(
+    facet_filters: &[String],
     page: u32,
     attributes: Option<&[&str]>,
 ) -> String {
     let mut params = vec![
-        format!("query={}", urlencoding::encode(query)),
-        format!("hitsPerPage={}", hits_per_page),
-        format!("page={}", page),
+        "query=".to_string(),
+        format!("hitsPerPage={MAX_HITS_PER_PAGE}"),
+        format!("page={page}"),
+        "distinct=false".to_string(),
+        "enableRules=false".to_string(),
+        "analytics=false".to_string(),
+        "attributesToHighlight=%5B%5D".to_string(), // []
+        "attributesToSnippet=%5B%5D".to_string(),
     ];
 
-    if let Some(attrs) = attributes {
-        let attr_json = serde_json::json!(attrs);
-        params.push(format!(
-            "attributesToRetrieve={}",
-            urlencoding::encode(&attr_json.to_string())
-        ));
-    } else {
-        params.push("attributesToRetrieve=%5B%22*%22%5D".to_string()); // ["*"]
-    }
+    let attributes = serde_json::json!(attributes.unwrap_or(&["*"])).to_string();
+    params.push(format!(
+        "attributesToRetrieve={}",
+        urlencoding::encode(&attributes)
+    ));
 
     if !facet_filters.is_empty() {
-        let ff_json = serde_json::json!(facet_filters);
-        params.push(format!(
-            "facetFilters={}",
-            urlencoding::encode(&ff_json.to_string())
-        ));
+        let filters = serde_json::json!(facet_filters).to_string();
+        params.push(format!("facetFilters={}", urlencoding::encode(&filters)));
     }
 
     params.join("&")

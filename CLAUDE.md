@@ -16,7 +16,6 @@ Auto-detects Claude Code (via `CLAUDE_CODE` env var or parent process name) and 
 |------|---------|-------------|
 | `--json` | off (auto in agent mode) | Force JSON output |
 | `-v, --verbose` | off | Show discovery progress |
-| `--no-cache` | off | Skip registry, always discover fresh |
 | `--timeout` | 10 | HTTP timeout in seconds |
 | `--max-results` | 10 | Search hits per page |
 | `--agent` | off (auto-detected) | Force agent mode |
@@ -46,7 +45,7 @@ algosearch search react "hooks" --filter version:19  # Facet filter
 | `--index` | Target specific index (if site has multiple) |
 | `--filter` | Facet filter as KEY:VALUE (repeatable) |
 | `--page N` | Result page number (0-indexed, default: 0) |
-| `--all-pages` | Fetch all pages of results |
+| `--all-pages` | Fetch all pages of results; a note on stderr says when Algolia does not return them all |
 
 ### facets — List facet values for an attribute
 
@@ -58,13 +57,13 @@ algosearch facets myshop category --index products_v2 # Specific index
 
 | Flag | Description |
 |------|-------------|
-| `--max-values N` | Max facet values to return (default: 1000) |
+| `--max-values N` | Max facet values to return (default and API maximum: 1000); a note on stderr says when more may exist |
 | `--index` | Target specific index (if site has multiple) |
 
 ### export — Export all records from an index
 
 ```bash
-# Export with partitioning (for large indexes >1000 records)
+# Export with partitioning (for indexes >1000 records whose key cannot browse)
 algosearch export myshop --partition-by category --format csv --output products.csv
 
 # Export specific fields only
@@ -73,19 +72,21 @@ algosearch export myshop --partition-by category --fields sku,price,name,url
 # Export as JSONL (default format)
 algosearch export myshop --partition-by category --output products.jsonl
 
-# Simple export without partitioning (max 1000 records)
+# Export without partitioning (complete up to 1000 records, or any size with a key that can browse)
 algosearch export myshop --format csv
 ```
 
 | Flag | Description |
 |------|-------------|
-| `--partition-by ATTR` | Facet attribute to partition by (recommended for large indexes) |
-| `--format csv\|jsonl\|json` | Output format (default: jsonl) |
+| `--partition-by ATTR` | Facet attribute to partition by (needed for indexes >1000 records unless the key can browse) |
+| `--format csv\|jsonl\|json` | Output format (default: jsonl). `json` is one array; `csv` without `--fields` has the attributes of all records as columns and keeps the records in memory |
 | `--output FILE` | Output file path (default: stdout) |
 | `--fields f1,f2,...` | Comma-separated list of fields to export (default: all) |
 | `--batch-size N` | Queries per multi-query API call (default: 5, max: 20) |
 | `--index` | Target specific index (if site has multiple) |
 | `--filter KEY:VALUE` | Filter to apply during export (repeatable) |
+
+How it reads the records: first the browse endpoint (no limit, needs the `browse` ACL, which public search keys rarely have); on 401/403 it falls back to search queries, which return at most `paginationLimitedTo` records each (1000 by default). With `--partition-by` it runs one query per facet value (Algolia lists at most 1000 values) plus one for the records without any of them. The number of exported records is then compared with the number of matching records: when some are missing the output is still written, stderr names the queries that were cut, and the exit code is 1. Once records are on stdout, errors go to stderr also in JSON mode.
 
 ### query — One-shot discover + search (no save)
 
@@ -168,6 +169,10 @@ cargo build --release              # Build to target/release/algosearch
 make install                       # Install to ~/.local/bin (override with PREFIX=...)
 cargo install --git https://github.com/nicolasacchi/algosearch   # From repo
 ```
+
+## Tests
+
+`tests/` runs the compiled binary. `ALGOSEARCH_BASE_URL` replaces `https://{appId}-dsn.algolia.net`, so that `tests/export.rs` can use a fake server; never call the real API from a test.
 
 ## Project Structure
 

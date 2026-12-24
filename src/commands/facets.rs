@@ -56,13 +56,18 @@ pub async fn run(ctx: &AppContext, args: &FacetsArgs) -> AppResult<()> {
 
     let facet_values = search::fetch_facets(
         &ctx.http_client,
-        &index.app_id,
-        &index.api_key,
-        &index.index_name,
+        index,
         &args.attribute,
         args.max_values,
+        &[],
     )
-    .await?;
+    .await?
+    .values;
+
+    let cap = args.max_values.min(search::MAX_FACET_VALUES);
+    if cap > 0 && facet_values.len() >= cap as usize {
+        eprintln!("note: only the first {cap} values are shown, more may exist (--max-values, 1000 at most)");
+    }
 
     let response = FacetsResponse {
         site: args.site.clone(),

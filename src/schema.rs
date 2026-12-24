@@ -40,8 +40,9 @@ pub async fn introspect_index(
     index_name: &str,
 ) -> Option<Vec<String>> {
     let url = format!(
-        "https://{}-dsn.algolia.net/1/indexes/{}/query",
-        app_id, index_name
+        "{}/1/indexes/{}/query",
+        crate::search::base_url(app_id),
+        index_name
     );
 
     let body = serde_json::json!({

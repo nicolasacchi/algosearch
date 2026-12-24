@@ -56,7 +56,7 @@ impl Presenter {
 
     pub fn error(&self, err: &AppError) {
         match self.output_mode {
-            OutputMode::Json => {
+            OutputMode::Json if !matches!(err, AppError::AfterOutput(_)) => {
                 let mut obj = serde_json::json!({
                     "error": err.to_string(),
                 });
@@ -65,7 +65,7 @@ impl Presenter {
                 }
                 println!("{}", serde_json::to_string_pretty(&obj).unwrap());
             }
-            OutputMode::Human => {
+            _ => {
                 eprintln!("{} {}", "error:".red().bold(), err);
                 if let Some(suggestion) = err.suggestion() {
                     eprintln!("  {} {}", "hint:".yellow(), suggestion);
