@@ -60,6 +60,9 @@ algosearch search react "hooks" --filter version:19
 algosearch search --all "authentication"
 ```
 
+With `--all`, a site that fails is named on stderr and the others are still
+printed; when no site answers, the command fails with exit code 1.
+
 ### One-shot query (no registry)
 
 Discover and search in one step without saving credentials:
