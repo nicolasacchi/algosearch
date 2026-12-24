@@ -12,7 +12,7 @@ Most developer documentation sites embed public Algolia search-only API credenti
 curl -fsSL https://raw.githubusercontent.com/nicolasacchi/algosearch/main/install.sh | sh
 ```
 
-Downloads a pre-built binary for your platform and installs to `~/.local/bin`. Set `INSTALL_DIR` to change the location.
+Downloads a pre-built Linux binary (x86_64 or aarch64) and installs to `~/.local/bin`. Set `INSTALL_DIR` to change the location.
 
 ### From source
 
@@ -145,7 +145,7 @@ When autodiscovery fails in agent mode, the response includes `fallback_instruct
 
 ## Configuration
 
-Registry is stored at `~/.config/algosearch/sites.json` (Linux/macOS).
+Registry is stored at `~/.config/algosearch/sites.json` (Linux).
 
 ## License
 
