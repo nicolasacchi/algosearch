@@ -50,7 +50,7 @@ pub async fn run(ctx: &AppContext, args: &ExportArgs) -> AppResult<()> {
 
     let out: Box<dyn Write> =
         if let Some(path) = &args.output {
-            Box::new(std::fs::File::create(path).map_err(|e| {
+            Box::new(OutputFile::open(path).map_err(|e| {
                 AppError::Other(format!("cannot create output file '{}': {}", path, e))
             })?)
         } else {
@@ -320,6 +320,46 @@ fn escape_minus(value: &str) -> String {
         format!("\\{value}")
     } else {
         value.to_string()
+    }
+}
+
+/// The `--output` file. An existing one is emptied by the first write or flush,
+/// so an export that fails before it has any record does not erase the last one.
+struct OutputFile {
+    file: std::fs::File,
+    emptied: bool,
+}
+
+impl OutputFile {
+    fn open(path: &str) -> std::io::Result<Self> {
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(path)?;
+        // A pipe or a device has no length to reset.
+        let emptied = !file.metadata()?.is_file();
+        Ok(OutputFile { file, emptied })
+    }
+
+    fn empty_once(&mut self) -> std::io::Result<()> {
+        if !self.emptied {
+            self.file.set_len(0)?;
+            self.emptied = true;
+        }
+        Ok(())
+    }
+}
+
+impl Write for OutputFile {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.empty_once()?;
+        self.file.write(buf)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.empty_once()?;
+        self.file.flush()
     }
 }
 

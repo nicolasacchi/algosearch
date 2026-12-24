@@ -12,6 +12,8 @@ struct FakeIndex {
     can_browse: bool,
     /// Status of the queries that exclude facet values.
     exclusion_fails: bool,
+    /// Every request is answered with 404.
+    missing: bool,
 }
 
 /// `paginationLimitedTo` of the fake index.
@@ -23,6 +25,7 @@ impl FakeIndex {
             records,
             can_browse: false,
             exclusion_fails: false,
+            missing: false,
         }
     }
 
@@ -85,6 +88,9 @@ impl FakeIndex {
     }
 
     fn answer(&self, path: &str, body: &Value) -> (u16, Value) {
+        if self.missing {
+            return (404, json!({"message": "Index does not exist"}));
+        }
         match path {
             "/1/indexes/products/browse" => {
                 if !self.can_browse {
@@ -365,4 +371,31 @@ fn cut_lists_are_noted_on_stderr() {
 fn no_cache_is_not_a_flag() {
     let output = run(FakeIndex::new(vec![]), &["--no-cache", "ls"]);
     assert_eq!(output.status.code(), Some(2));
+}
+
+#[test]
+fn a_failed_export_keeps_the_previous_file() {
+    let path = std::env::temp_dir().join(format!("algosearch-output-{}", std::process::id()));
+    let old = "old export, longer than the new one\n".repeat(20);
+    std::fs::write(&path, &old).unwrap();
+    let file = path.to_str().unwrap();
+
+    // The index does not exist on the server: every request fails.
+    let mut index = FakeIndex::new(vec![]);
+    index.missing = true;
+    let output = export(index, &["--output", file]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), old);
+
+    // A complete export replaces it, also when there are no records.
+    let output = export(uneven_records(), &["--fields", "name", "--output", file]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "{\"name\":\"A, large\"}\n{\"name\":\"B\"}\n{\"name\":\"C\"}\n"
+    );
+    let output = export(FakeIndex::new(vec![]), &["--output", file]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "");
+    std::fs::remove_file(&path).unwrap();
 }
