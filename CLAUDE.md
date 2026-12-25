@@ -174,6 +174,10 @@ cargo install --git https://github.com/nicolasacchi/algosearch   # From repo
 
 `tests/` runs the compiled binary. `ALGOSEARCH_BASE_URL` replaces `https://{appId}-dsn.algolia.net`, so that `tests/export.rs` can use a fake server; never call the real API from a test.
 
+## Writing to stdout
+
+Use `outln!` (or `output::write_stdout`), never `println!`, which panics when the reader closes the pipe (`| head`). `outln!` then ends the program quietly with exit code 141. Do not reset SIGPIPE to its default action instead: TLS sockets are written with `writev`, so a server that closes a connection would kill the program.
+
 ## Project Structure
 
 ```

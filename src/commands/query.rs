@@ -3,6 +3,7 @@ use crate::context::AppContext;
 use crate::discovery::{self, DiscoveryResult};
 use crate::display;
 use crate::error::{AppError, AppResult};
+use crate::outln;
 use crate::schema;
 use crate::search::{self, SearchHit, SearchResponse};
 
@@ -15,7 +16,7 @@ pub async fn run(ctx: &AppContext, args: &QueryArgs) -> AppResult<()> {
         DiscoveryResult::Found(site) => site,
         DiscoveryResult::LlmFallback(instructions) => {
             if ctx.presenter.is_json() {
-                println!("{}", serde_json::to_string_pretty(&instructions).unwrap());
+                outln!("{}", serde_json::to_string_pretty(&instructions).unwrap());
             }
             return Err(AppError::DiscoveryFailed {
                 url: args.url.clone(),

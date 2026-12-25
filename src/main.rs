@@ -49,6 +49,9 @@ async fn main() {
     };
 
     if let Err(e) = result {
+        if e.is_closed_pipe() {
+            std::process::exit(output::EXIT_SIGPIPE);
+        }
         ctx.presenter.error(&e);
         std::process::exit(1);
     }
@@ -65,12 +68,15 @@ fn generate_completions(args: &cli::CompletionsArgs) {
     };
 
     let mut cmd = Cli::command();
-    generate(shell, &mut cmd, "algosearch", &mut std::io::stdout());
+    let mut script = Vec::new();
+    generate(shell, &mut cmd, "algosearch", &mut script);
+    output::write_stdout(&script);
 }
 
 fn generate_manpage() {
     let cmd = Cli::command();
     let man = clap_mangen::Man::new(cmd);
-    man.render(&mut std::io::stdout())
-        .expect("failed to generate man page");
+    let mut page = Vec::new();
+    man.render(&mut page).expect("failed to generate man page");
+    output::write_stdout(&page);
 }
