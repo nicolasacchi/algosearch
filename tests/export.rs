@@ -3,7 +3,8 @@
 use serde_json::{json, Value};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
-use std::process::{Command, Output};
+use std::path::PathBuf;
+use std::process::{Command, Output, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[derive(Clone)]
@@ -171,6 +172,14 @@ fn export(index: FakeIndex, args: &[&str]) -> Output {
 }
 
 fn run(index: FakeIndex, args: &[&str]) -> Output {
+    let (mut command, home) = command(index, args);
+    let output = command.output().unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    output
+}
+
+/// The command, ready to run, and its temporary home directory.
+fn command(index: FakeIndex, args: &[&str]) -> (Command, PathBuf) {
     static RUN: AtomicUsize = AtomicUsize::new(0);
     let home = std::env::temp_dir().join(format!(
         "algosearch-export-{}-{}",
@@ -185,17 +194,15 @@ fn run(index: FakeIndex, args: &[&str]) -> Output {
                      "index_name": "products", "is_default": true}]
     }}});
     std::fs::write(home.join("algosearch/sites.json"), registry.to_string()).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_algosearch"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_algosearch"));
+    command
         .arg("--json")
         .args(args)
         .env("HOME", &home)
         .env("XDG_CONFIG_HOME", &home)
         .env("ALGOSEARCH_BASE_URL", index.serve())
-        .env("NO_PROXY", "127.0.0.1")
-        .output()
-        .unwrap();
-    std::fs::remove_dir_all(&home).unwrap();
-    output
+        .env("NO_PROXY", "127.0.0.1");
+    (command, home)
 }
 
 /// `count` records with the given extra attributes and a unique `n`.
@@ -236,6 +243,25 @@ fn browse_exports_every_record() {
         assert!(output.status.success(), "{}", stderr(&output));
         assert_eq!(exported(&output), (0..2500).collect::<Vec<u64>>());
     }
+}
+
+#[test]
+fn an_export_to_a_closed_pipe_ends_quietly() {
+    let mut index = FakeIndex::new(records(0, 5000, json!({"text": "x".repeat(100)})));
+    index.can_browse = true;
+    let (mut command, home) = command(index, &["export", "shop"]);
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdout = child.stdout.take().unwrap();
+    stdout.read_exact(&mut [0; 50]).unwrap();
+    drop(stdout);
+    let output = child.wait_with_output().unwrap();
+    std::fs::remove_dir_all(&home).unwrap();
+    assert_eq!(stderr(&output), "");
+    assert_eq!(output.status.code(), Some(141));
 }
 
 #[test]

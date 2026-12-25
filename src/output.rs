@@ -1,7 +1,35 @@
 use crate::error::AppError;
 use colored::Colorize;
 use serde::Serialize;
-use std::io::IsTerminal;
+use std::io::{ErrorKind, IsTerminal, Write};
+
+/// Exit code of a program ended by SIGPIPE, as a shell reports it.
+pub const EXIT_SIGPIPE: i32 = 141;
+
+/// `println!` that ends the program quietly when the reader closed the pipe.
+/// Use it for everything on stdout: `println!` panics there.
+#[macro_export]
+macro_rules! outln {
+    () => {
+        $crate::output::write_stdout(b"\n")
+    };
+    ($($arg:tt)*) => {
+        $crate::output::write_stdout(format!("{}\n", format_args!($($arg)*)).as_bytes())
+    };
+}
+
+/// Writes to stdout. A closed pipe (`| head`) ends the program without a message.
+/// SIGPIPE itself stays ignored: with its default action, a server that closes a
+/// connection would kill the program too, because TLS sockets are written with
+/// `writev`, which has no MSG_NOSIGNAL.
+pub fn write_stdout(bytes: &[u8]) {
+    let mut out = std::io::stdout().lock();
+    match out.write_all(bytes).and_then(|()| out.flush()) {
+        Ok(()) => {}
+        Err(e) if e.kind() == ErrorKind::BrokenPipe => std::process::exit(EXIT_SIGPIPE),
+        Err(e) => panic!("failed printing to stdout: {e}"),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OutputMode {
@@ -40,7 +68,7 @@ impl Presenter {
     pub fn success<T: Serialize>(&self, value: &T, human_format: impl FnOnce(&T) -> String) {
         match self.output_mode {
             OutputMode::Json => {
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string_pretty(value).unwrap_or_else(|e| format!(
                         "{{\"error\": \"serialization failed: {}\"}}",
@@ -49,7 +77,7 @@ impl Presenter {
                 );
             }
             OutputMode::Human => {
-                println!("{}", human_format(value));
+                outln!("{}", human_format(value));
             }
         }
     }
@@ -63,7 +91,7 @@ impl Presenter {
                 if let Some(suggestion) = err.suggestion() {
                     obj["suggestion"] = serde_json::Value::String(suggestion.to_string());
                 }
-                println!("{}", serde_json::to_string_pretty(&obj).unwrap());
+                outln!("{}", serde_json::to_string_pretty(&obj).unwrap());
             }
             _ => {
                 eprintln!("{} {}", "error:".red().bold(), err);

@@ -1,6 +1,7 @@
 use crate::context::AppContext;
 use crate::discovery::llm_fallback;
 use crate::error::AppResult;
+use crate::outln;
 use crate::registry::Registry;
 use colored::Colorize;
 
@@ -9,15 +10,15 @@ pub async fn run(ctx: &AppContext) -> AppResult<()> {
         return run_json(ctx).await;
     }
 
-    println!("{}", "algosearch doctor".bold());
-    println!();
+    outln!("{}", "algosearch doctor".bold());
+    outln!();
 
     // Check config directory
     let config_dir = ctx.registry_path.parent().unwrap();
     if config_dir.exists() {
-        println!("  {} config dir: {}", "OK".green(), config_dir.display());
+        outln!("  {} config dir: {}", "OK".green(), config_dir.display());
     } else {
-        println!(
+        outln!(
             "  {} config dir: {} (will be created on first use)",
             "--".yellow(),
             config_dir.display()
@@ -28,7 +29,7 @@ pub async fn run(ctx: &AppContext) -> AppResult<()> {
     if ctx.registry_path.exists() {
         match Registry::load(&ctx.registry_path) {
             Ok(reg) => {
-                println!("  {} registry: {} site(s)", "OK".green(), reg.sites.len());
+                outln!("  {} registry: {} site(s)", "OK".green(), reg.sites.len());
 
                 // Validate each site
                 for (name, site) in &reg.sites {
@@ -50,39 +51,39 @@ pub async fn run(ctx: &AppContext) -> AppResult<()> {
 
                         match result {
                             Ok(resp) if resp.status().is_success() => {
-                                println!("  {} {}: valid", "OK".green(), name);
+                                outln!("  {} {}: valid", "OK".green(), name);
                             }
                             Ok(resp) if resp.status() == 403 => {
-                                println!("  {} {}: expired (403)", "!!".red(), name);
+                                outln!("  {} {}: expired (403)", "!!".red(), name);
                             }
                             Ok(resp) => {
-                                println!("  {} {}: error ({})", "!!".red(), name, resp.status());
+                                outln!("  {} {}: error ({})", "!!".red(), name, resp.status());
                             }
                             Err(e) => {
-                                println!("  {} {}: unreachable ({})", "!!".red(), name, e);
+                                outln!("  {} {}: unreachable ({})", "!!".red(), name, e);
                             }
                         }
                     }
                 }
             }
             Err(e) => {
-                println!("  {} registry: corrupt ({})", "!!".red(), e);
+                outln!("  {} registry: corrupt ({})", "!!".red(), e);
             }
         }
     } else {
-        println!("  {} registry: not created yet", "--".yellow());
+        outln!("  {} registry: not created yet", "--".yellow());
     }
 
     // Agent detection status
-    println!();
+    outln!();
     if ctx.agent_info.is_agent {
-        println!(
+        outln!(
             "  {} agent mode: active ({})",
             ">>".cyan(),
             ctx.agent_info.detected_by.as_deref().unwrap_or("unknown")
         );
     } else {
-        println!("  {} agent mode: inactive", "--".dimmed());
+        outln!("  {} agent mode: inactive", "--".dimmed());
     }
 
     Ok(())
@@ -138,6 +139,6 @@ async fn run_json(ctx: &AppContext) -> AppResult<()> {
         "fallback_instructions_template": llm_fallback::generate_instructions(&dummy_url),
     });
 
-    println!("{}", serde_json::to_string_pretty(&output).unwrap());
+    outln!("{}", serde_json::to_string_pretty(&output).unwrap());
     Ok(())
 }

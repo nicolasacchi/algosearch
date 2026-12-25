@@ -2,6 +2,7 @@ use crate::cli::DiscoverArgs;
 use crate::context::AppContext;
 use crate::discovery::{self, DiscoveryResult};
 use crate::error::{AppError, AppResult};
+use crate::outln;
 
 pub async fn run(ctx: &AppContext, args: &DiscoverArgs) -> AppResult<()> {
     let url = url::Url::parse(&args.url).map_err(|e| AppError::InvalidUrl(e.to_string()))?;
@@ -33,7 +34,7 @@ pub async fn run(ctx: &AppContext, args: &DiscoverArgs) -> AppResult<()> {
         }
         DiscoveryResult::LlmFallback(instructions) => {
             if ctx.presenter.is_json() {
-                println!("{}", serde_json::to_string_pretty(&instructions).unwrap());
+                outln!("{}", serde_json::to_string_pretty(&instructions).unwrap());
             } else {
                 eprintln!("Could not auto-discover credentials at {}", args.url);
                 eprintln!("Try using browser devtools to manually extract the credentials,");

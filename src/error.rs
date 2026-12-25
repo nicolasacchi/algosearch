@@ -67,6 +67,15 @@ pub enum AppError {
 }
 
 impl AppError {
+    /// The reader of our output closed the pipe: nobody is left to tell.
+    pub fn is_closed_pipe(&self) -> bool {
+        match self {
+            AppError::Io(e) => e.kind() == std::io::ErrorKind::BrokenPipe,
+            AppError::AfterOutput(err) => err.is_closed_pipe(),
+            _ => false,
+        }
+    }
+
     pub fn suggestion(&self) -> Option<&str> {
         match self {
             AppError::DiscoveryFailed { suggestion, .. } => suggestion.as_deref(),

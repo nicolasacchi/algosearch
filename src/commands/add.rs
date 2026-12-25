@@ -2,6 +2,7 @@ use crate::cli::AddArgs;
 use crate::context::AppContext;
 use crate::discovery::{self, DiscoveryResult};
 use crate::error::{AppError, AppResult};
+use crate::outln;
 use crate::registry::{self, RegisteredSite, Registry};
 use chrono::Utc;
 
@@ -42,7 +43,7 @@ pub async fn run(ctx: &AppContext, args: &AddArgs) -> AppResult<()> {
             DiscoveryResult::Found(site) => (site.indices, site.discovery_method),
             DiscoveryResult::LlmFallback(instructions) => {
                 if ctx.presenter.is_json() {
-                    println!("{}", serde_json::to_string_pretty(&instructions).unwrap());
+                    outln!("{}", serde_json::to_string_pretty(&instructions).unwrap());
                 } else {
                     eprintln!("Could not auto-discover credentials at {}", args.url);
                     eprintln!(
